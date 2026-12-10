@@ -1,10 +1,25 @@
-# VideoSaver Frontend 🎥
+<div align="center">
+  <a href="https://videosaver.vercel.app/"><img src=".github/readme-banner.svg" alt="VideoSaver project preview" width="900"></a>
+
+# VideoSaver
+
+**A browser interface for saving videos you have permission to download.**
+
+[![Open live site](https://img.shields.io/badge/Open%20live%20site-5AB5E5?style=for-the-badge&logo=vercel&logoColor=121212)](https://videosaver.vercel.app/)
+
+</div>
+
+VideoSaver web frontend for supported video links, format selection and a separate download API.
+
+## At a glance
+
+| Explore | What it does |
+| --- | --- |
+| **Paste** | Start with a supported URL for content you can download. |
+| **Choose** | Review formats available from the backend. |
+| **Download** | Save the selected output through the browser. |
 
 A modern, responsive web application for downloading videos from multiple social media platforms including YouTube, Instagram, Facebook, TikTok, and X (Twitter).
-
-![VideoSaver Demo](https://img.shields.io/badge/Status-Live-brightgreen)
-![Version](https://img.shields.io/badge/Version-2.0-blue)
-![Platform](https://img.shields.io/badge/Platform-Web-orange)
 
 ## ✨ Features
 
