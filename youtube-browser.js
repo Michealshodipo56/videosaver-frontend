@@ -5,7 +5,7 @@ export function isYouTubeBrowserFallbackEnabled() {
     return document.body.dataset.youtubeFallbackApis !== 'false';
 }
 
-async function gatewayFetch(input, init = {}) {
+async function gatewayFetch(input, init = {}, signal) {
     const request = input instanceof Request ? input : new Request(input, init);
     const headers = {};
     request.headers.forEach((value, key) => {
@@ -19,6 +19,7 @@ async function gatewayFetch(input, init = {}) {
 
     return fetch(`${BACKEND_URL}/api/youtube/gateway`, {
         method: 'POST',
+        signal,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
             url: request.url,
@@ -111,20 +112,22 @@ function buildOptions(formats) {
     return options;
 }
 
-export async function fetchYouTubeMetadataInBrowser(mediaURL) {
+export async function fetchYouTubeMetadataInBrowser(mediaURL, signal) {
     const { Innertube } = await import('https://esm.sh/youtubei.js@14.0.0/web');
+    signal?.throwIfAborted();
     const videoId = extractVideoId(mediaURL);
     if (!videoId) {
         throw new Error('Invalid YouTube URL');
     }
 
     const yt = await Innertube.create({
-        fetch: gatewayFetch,
+        fetch: (input, init) => gatewayFetch(input, init, signal),
         retrieve_player: false
     });
 
     let lastError = null;
     for (const client of CLIENTS) {
+        signal?.throwIfAborted();
         try {
             const info = await yt.getBasicInfo(videoId, client);
             const streaming = info.streaming_data;

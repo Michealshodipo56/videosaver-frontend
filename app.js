@@ -17,6 +17,28 @@ function timeoutSignal(milliseconds) {
     return controller.signal;
 }
 
+async function tryYouTubeFallback(url) {
+    const controller = new AbortController();
+    let timer;
+    const timeout = new Promise((_, reject) => {
+        timer = setTimeout(() => {
+            controller.abort();
+            reject(new Error('YouTube fallback timed out'));
+        }, 12000);
+    });
+    const extract = async () => {
+        const { fetchYouTubeMetadataInBrowser, isYouTubeBrowserFallbackEnabled } = await import('./youtube-browser.js');
+        if (!isYouTubeBrowserFallbackEnabled() || controller.signal.aborted) return null;
+        return fetchYouTubeMetadataInBrowser(url, controller.signal);
+    };
+    try {
+        return await Promise.race([extract(), timeout]);
+    } finally {
+        clearTimeout(timer);
+        controller.abort();
+    }
+}
+
 function startDirectDownload(option, title) {
     const extension = option.ext || 'mp4';
     const safeTitle = title.replace(/[<>:"/\\|?*]+/g, '_').trim() || 'video';
@@ -157,6 +179,7 @@ document.getElementById('mainDownloadBtn').onclick = async () => {
     const button = document.getElementById('mainDownloadBtn');
     const option = selectedOption;
     const sourceURL = currentURL;
+    const sourcePlatform = currentPlatform;
     const thumbnail = document.getElementById('thumbnail').src;
     button.disabled = true;
     showToast('Preparing your download…');
@@ -188,12 +211,11 @@ document.getElementById('mainDownloadBtn').onclick = async () => {
         downloaded_at: new Date().toISOString()
         });
     } catch (error) {
-        if (currentPlatform === 'youtube' && option.kind === 'video') {
+        if (sourcePlatform === 'youtube' && option.kind === 'video') {
             try {
-                const { fetchYouTubeMetadataInBrowser, isYouTubeBrowserFallbackEnabled } = await import('./youtube-browser.js');
-                if (isYouTubeBrowserFallbackEnabled()) {
-                    showToast('Server blocked — switching to browser download…');
-                    const browserData = await fetchYouTubeMetadataInBrowser(sourceURL);
+                showToast('Trying the alternate YouTube download…');
+                const browserData = await tryYouTubeFallback(sourceURL);
+                if (browserData) {
                     const browserVideos = browserData.options.filter(candidate => candidate.kind === 'video' && candidate.direct_url);
                     const fallback = browserVideos.find(candidate => candidate.height === option.height) || browserVideos[0];
                     if (fallback) {
@@ -238,6 +260,7 @@ async function handleFetchMetadata() {
     currentURL = url;
     selectedOption = null;
     allOptions = [];
+    document.getElementById('videoItemSelect')?.remove();
     resultsSection.style.display = 'block';
     resultStatus.style.display = 'flex';
     resultStatus.textContent = 'Loading video details…';
@@ -267,7 +290,6 @@ async function handleFetchMetadata() {
             throw new Error(data.error || 'Failed to inspect video');
         }
 
-        document.getElementById('videoItemSelect')?.remove();
         if (Array.isArray(data.items) && data.items.length > 1) {
             const select = document.createElement('select');
             select.id = 'videoItemSelect';
@@ -285,21 +307,18 @@ async function handleFetchMetadata() {
     } catch (error) {
         if (currentPlatform === 'youtube') {
             try {
-                const { fetchYouTubeMetadataInBrowser, isYouTubeBrowserFallbackEnabled } = await import('./youtube-browser.js');
-                if (isYouTubeBrowserFallbackEnabled()) {
-                    resultStatus.innerHTML = '<span>Server blocked — trying browser extraction...</span>';
-                    const data = await fetchYouTubeMetadataInBrowser(url);
-                    displayVideo(data);
-                    showToast('Loaded via browser extraction');
-                    return;
-                }
+                resultStatus.textContent = 'Trying the alternate YouTube source…';
+                const data = await tryYouTubeFallback(url);
+                if (data?.options?.length && displayVideo(data)) return;
             } catch (browserError) {
                 console.error('YouTube browser fallback failed:', browserError);
             }
         }
         const msg = document.createElement('span');
         msg.style.color = '#ef4444';
-        msg.textContent = `⚠ Error: ${error.message}`;
+        msg.textContent = ['TimeoutError', 'AbortError'].includes(error.name)
+            ? 'Checking this link took too long. Please try again.'
+            : error.message;
         resultStatus.replaceChildren(msg);
     } finally {
         downloadBtn.disabled = false;
@@ -309,9 +328,17 @@ async function handleFetchMetadata() {
 
 function displayVideo(data) {
     currentItem = data.item || 0;
-    populateVideoInfo(data);
     allOptions = Array.isArray(data.options) ? data.options : [];
+    if (!allOptions.length) {
+        selectedOption = null;
+        videoDetails.style.display = 'none';
+        resultStatus.style.display = 'flex';
+        resultStatus.textContent = 'No downloadable formats were found for this link.';
+        return false;
+    }
+    populateVideoInfo(data);
     setupSelects();
+    return true;
 }
 
 function populateVideoInfo(data) {
@@ -323,7 +350,7 @@ function populateVideoInfo(data) {
     // Capitalize platform name for badge
     const badgeText = currentPlatform.charAt(0).toUpperCase() + currentPlatform.slice(1);
     document.getElementById('platformBadge').textContent = data.platform || (badgeText === 'X' ? 'Twitter/X' : badgeText);
-    document.getElementById('videoDuration').textContent = `Duration: ${data.duration || 'N/A'}`;
+    document.getElementById('videoDuration').textContent = `Duration: ${!data.duration || /^(?:0+:)*0+$/.test(data.duration) ? 'Unknown' : data.duration}`;
 
     const thumb = document.getElementById('thumbnail');
     thumb.onerror = () => { thumb.onerror = null; thumb.src = 'images/cloud.svg'; };
