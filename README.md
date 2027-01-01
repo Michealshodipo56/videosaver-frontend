@@ -319,3 +319,14 @@ netlify deploy --prod --dir .
 [Live Demo](https://videosaver-frontend.vercel.app) • [Backend API](https://github.com/yourusername/videosaver-backend) • [Report Bug](https://github.com/yourusername/videosaver-frontend/issues)
 
 </div>
+
+### Temporary backend recovery
+
+The production homepage keeps Oracle as its primary API (`https://videosaver-api.145-241-223-113.nip.io`).
+A visible genuine visit checks `/api/health` once and selects the existing Render fallback
+(`https://videosaver-backend.onrender.com`) only if Oracle is unhealthy or unreachable.
+The selection is shared by metadata, thumbnails, downloads, and the existing YouTube browser fallback.
+The health checks are bounded (7 seconds for Oracle, 75 seconds for Render); there is no polling
+or automatic backend retry of an actual download. Browser tabs/reloads share a ten-minute selection cache.
+Local development is unchanged. When Oracle becomes healthy, new visits after that cooldown return to it.
+To verify routing locally without contacting media providers, run `node --test tests/backend-routing.test.mjs`.
