@@ -1,6 +1,19 @@
+import { createBackendRouter, warmWhenVisible, isGenuineVisitor } from './backend-routing.mjs';
+
 const backendAttr = document.body.dataset.backendUrl ? document.body.dataset.backendUrl.trim() : '';
 // If hosted on the same server, use relative paths (empty string). Otherwise use the provided attribute.
-const BACKEND_URL = ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname) ? 'http://localhost:10000' : backendAttr;
+const isLocal = ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname);
+const isProduction = ['videosaver.vercel.app', 'videosaver-frontend.vercel.app'].includes(window.location.hostname);
+const primaryBackend = isLocal ? 'http://localhost:10000' : backendAttr;
+let storage;
+try { storage = window.localStorage; } catch { /* browser storage is optional */ }
+const router = createBackendRouter({
+    primary: primaryBackend,
+    fallback: !isLocal && isProduction ? document.body.dataset.fallbackBackendUrl : '',
+    storage,
+    timeoutSignal
+});
+warmWhenVisible(router, window, document, navigator);
 
 let allOptions = [];
 let selectedKind = 'video';
@@ -9,6 +22,7 @@ let currentPlatform = '';
 let currentURL = '';
 let fetching = false;
 let currentItem = 0;
+let currentBackend = null;
 
 function timeoutSignal(milliseconds) {
     if (AbortSignal.timeout) return AbortSignal.timeout(milliseconds);
@@ -152,10 +166,11 @@ document.getElementById('mainDownloadBtn').onclick = async () => {
         title: title,
         label: label
     };
-    const downloadUrl = `${BACKEND_URL}/api/${currentPlatform}/download?` + new URLSearchParams(params).toString();
+    const downloadUrl = `${currentBackend}/api/${currentPlatform}/download?` + new URLSearchParams(params).toString();
 
     const button = document.getElementById('mainDownloadBtn');
     const option = selectedOption;
+    const sourceBackend = currentBackend;
     const sourceURL = currentURL;
     const thumbnail = document.getElementById('thumbnail').src;
     button.disabled = true;
@@ -193,7 +208,7 @@ document.getElementById('mainDownloadBtn').onclick = async () => {
                 const { fetchYouTubeMetadataInBrowser, isYouTubeBrowserFallbackEnabled } = await import('./youtube-browser.js');
                 if (isYouTubeBrowserFallbackEnabled()) {
                     showToast('Server blocked — switching to browser download…');
-                    const browserData = await fetchYouTubeMetadataInBrowser(sourceURL);
+                    const browserData = await fetchYouTubeMetadataInBrowser(sourceURL, sourceBackend);
                     const browserVideos = browserData.options.filter(candidate => candidate.kind === 'video' && candidate.direct_url);
                     const fallback = browserVideos.find(candidate => candidate.height === option.height) || browserVideos[0];
                     if (fallback) {
@@ -236,11 +251,12 @@ async function handleFetchMetadata() {
     fetching = true;
     currentPlatform = platform;
     currentURL = url;
+    currentBackend = null;
     selectedOption = null;
     allOptions = [];
     resultsSection.style.display = 'block';
     resultStatus.style.display = 'flex';
-    resultStatus.textContent = 'Loading video details…';
+    resultStatus.textContent = 'Connecting to video service…';
     videoDetails.style.display = 'none';
 
     window.gsap?.fromTo(resultsSection,
@@ -249,7 +265,9 @@ async function handleFetchMetadata() {
     );
 
     try {
-        const response = await fetch(`${BACKEND_URL}/api/${currentPlatform}/metadata?url=${encodeURIComponent(url)}`, { signal: timeoutSignal(120000) });
+        currentBackend = await router.select();
+        resultStatus.textContent = 'Loading video details…';
+        const response = await fetch(`${currentBackend}/api/${currentPlatform}/metadata?url=${encodeURIComponent(url)}`, { signal: timeoutSignal(120000) });
 
         // Guard: check if response is JSON before parsing
         const contentType = response.headers.get('content-type') || '';
@@ -283,12 +301,12 @@ async function handleFetchMetadata() {
         }
         displayVideo(data);
     } catch (error) {
-        if (currentPlatform === 'youtube') {
+        if (currentBackend !== null && currentPlatform === 'youtube') {
             try {
                 const { fetchYouTubeMetadataInBrowser, isYouTubeBrowserFallbackEnabled } = await import('./youtube-browser.js');
                 if (isYouTubeBrowserFallbackEnabled()) {
                     resultStatus.innerHTML = '<span>Server blocked — trying browser extraction...</span>';
-                    const data = await fetchYouTubeMetadataInBrowser(url);
+                    const data = await fetchYouTubeMetadataInBrowser(url, currentBackend);
                     displayVideo(data);
                     showToast('Loaded via browser extraction');
                     return;
@@ -328,7 +346,7 @@ function populateVideoInfo(data) {
     const thumb = document.getElementById('thumbnail');
     thumb.onerror = () => { thumb.onerror = null; thumb.src = 'images/cloud.svg'; };
     thumb.src = data.thumbnail
-        ? `${BACKEND_URL}/api/thumbnail?url=${encodeURIComponent(data.thumbnail)}`
+        ? `${currentBackend}/api/thumbnail?url=${encodeURIComponent(data.thumbnail)}`
         : 'images/cloud.svg';
 
     window.lucide?.createIcons();
@@ -441,7 +459,7 @@ if (reportForm) {
 const restoredURL = new URLSearchParams(window.location.search).get('url');
 if (restoredURL) {
     urlInput.value = restoredURL;
-    handleFetchMetadata();
+    if (isLocal || isGenuineVisitor(window, document, navigator)) handleFetchMetadata();
 }
 document.querySelectorAll('.platform-item').forEach(link => {
     link.href = '#urlInput';

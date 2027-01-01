@@ -1,11 +1,10 @@
-const BACKEND_URL = (document.body.dataset.backendUrl || '').trim();
 const CLIENTS = ['IOS', 'ANDROID_VR', 'TV_EMBEDDED', 'MWEB', 'WEB'];
 
 export function isYouTubeBrowserFallbackEnabled() {
     return document.body.dataset.youtubeFallbackApis !== 'false';
 }
 
-async function gatewayFetch(input, init = {}) {
+async function gatewayFetch(backendURL, input, init = {}) {
     const request = input instanceof Request ? input : new Request(input, init);
     const headers = {};
     request.headers.forEach((value, key) => {
@@ -17,7 +16,7 @@ async function gatewayFetch(input, init = {}) {
         body = await request.clone().text();
     }
 
-    return fetch(`${BACKEND_URL}/api/youtube/gateway`, {
+    return fetch(`${backendURL}/api/youtube/gateway`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -111,7 +110,7 @@ function buildOptions(formats) {
     return options;
 }
 
-export async function fetchYouTubeMetadataInBrowser(mediaURL) {
+export async function fetchYouTubeMetadataInBrowser(mediaURL, backendURL = (document.body.dataset.backendUrl || '').trim()) {
     const { Innertube } = await import('https://esm.sh/youtubei.js@14.0.0/web');
     const videoId = extractVideoId(mediaURL);
     if (!videoId) {
@@ -119,7 +118,7 @@ export async function fetchYouTubeMetadataInBrowser(mediaURL) {
     }
 
     const yt = await Innertube.create({
-        fetch: gatewayFetch,
+        fetch: (input, init) => gatewayFetch(backendURL, input, init),
         retrieve_player: false
     });
 
